@@ -1,7 +1,7 @@
 from flask import Flask, jsonify, request
 import mysql.connector
 from mysql.connector import Error
-from datetime import datetime, data, time, timedelta
+from datetime import datetime, time, timedelta
 from config import DB_CONFIG, PORT, TEAM_NUMBER
 
 app = Flask(__name__)
@@ -66,6 +66,7 @@ def health():
             "Cannot connect to the database",
             503
         )
+
 
 @app.route("/api/doctors", methods=["GET"])
 def get_doctors():
@@ -159,6 +160,7 @@ def get_doctor(doctor_id):
         if conn and conn.is_connected():
             conn.close()
 
+
 @app.route("/api/doctors/<int:doctor_id>/slots", methods=["GET"])
 def get_available_slots(doctor_id):
     conn = None
@@ -196,12 +198,11 @@ def get_available_slots(doctor_id):
 
         cursor.execute(
             """
-            SELECT slot_id, doctor_id, slote_date, start_time, status
+            SELECT slot_id, doctor_id, slot_date, start_time, status
             FROM slots
             WHERE doctor_id =%s
-                AND slot_id =%s
                 AND status = 'AVAILABLE'
-            ORDER BY slote_date, start_time
+            ORDER BY slot_date, start_time
             """,
             (doctor_id,)
         )
@@ -224,6 +225,7 @@ def get_available_slots(doctor_id):
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
+
 
 @app.route("/api/slots/<int:slot_id>", methods=["GET"])
 def get_slot(slot_id):
@@ -267,3 +269,167 @@ def get_slot(slot_id):
         if conn and conn.is_connected():
             conn.close()
 
+
+@app.route("/api/slots/<int:slot_id>/reserve", methods=["PUT"])
+def reserve_slot(slot_id):
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            UPDATE slots
+            SET status ='BOOKED'
+            WHERE slot_id =%s
+                AND status = 'AVAILABLE'
+            """,(slot_id,)
+            
+        )
+
+        if cursor.rowcount == 0:
+            conn.rollback()
+
+            cursor.execute(
+                """
+                SELECT slot_id, doctor_id, slot_date, start_time, status
+                FROM slots
+                WHERE slot_id= %s
+                """,
+                (slot_id,)
+            )
+            
+            slot = cursor.fetchone()
+
+            if not slot:
+                return error_response(
+                    "NOT_FOUND",
+                    f"Slot {slot_id} not found",
+                    404
+                )
+
+            return error_response(
+                "SLOT_NOT_AVAILABLE",
+                f"Slot {slot_id} is already booked",
+                409
+            )
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT slot_id, doctor_id, slot_date, start_time, status
+            FROM slots
+            WHERE slot_id= %s
+            """,
+            (slot_id,)
+        )
+        
+        slot = cursor.fetchone()
+
+        return jsonify({
+            "message": "Slot reserved successfully",
+            "slot": format_slots(slot)
+        }),200
+
+    except Error:
+        if conn and conn.is_connected():
+            conn.rollback()
+
+        return error_response(
+            "DATABASE_ERROR",
+            "Could not reserve slot",
+            500
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn and conn.is_connected():
+            conn.close()
+
+
+@app.route("/api/slots/<int:slot_id>/release", methods=["PUT"])
+def release_slot(slot_id):
+    conn = None
+    cursor = None
+
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            UPDATE slots
+            SET status = 'AVAILABLE'
+            WHERE slot_id =%s
+                AND status = 'BOOKED'
+            """,(slot_id,)
+        )
+
+        if cursor.rowcount==0:
+            conn.rollback()
+
+            cursor.execute(
+                """
+                SELECT slot_id, doctor_id, slot_date, start_time, status
+                FROM slots
+                WHERE slot_id= %s
+                """,
+                (slot_id,)
+            )
+            
+            slot = cursor.fetchone()
+
+            if not slot:
+                return error_response(
+                    "NOT_FOUND",
+                    f"Slot {slot_id} not found",
+                    404
+                )
+
+            return error_response(
+                "INVALID_STATUS",
+                f"Slot {slot_id} is not currently booked",
+                409
+            )
+        
+        conn.commit()
+
+        cursor.execute(
+            """
+            SELECT slot_id, doctor_id, slot_date, start_time, status
+            FROM slots
+            WHERE slot_id= %s
+            """,
+            (slot_id,)
+        )
+        
+        slot = cursor.fetchone()
+
+        return jsonify({
+            "message": "Slot reserved successfully",
+            "slot": format_slots(slot)
+        }),200
+    
+    except Error:
+        if conn and conn.is_connected():
+            conn.rollback()
+
+        return error_response(
+            "DATABASE_ERROR",
+            "Could not reserve slot",
+            500
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+        if conn and conn.is_connected():
+            conn.close()
+        
+
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=PORT, debug=True)
