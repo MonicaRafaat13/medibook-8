@@ -36,14 +36,12 @@ def handle_method_not_allowed(error):
 
 @app.errorhandler(HTTPException)
 def handle_http_exception(error):
-    """Any other HTTP error (400, 415, ...) also answers in JSON, never HTML."""
     code = error.name.upper().replace(" ", "_")
     return error_response(error.code, code, error.description)
 
 
 @app.errorhandler(Exception)
 def handle_unexpected_error(error):
-    """Any unexpected crash answers with a clean JSON 500 instead of a stack trace."""
     app.logger.exception(error)
     return error_response(500, "INTERNAL_ERROR", "An unexpected error occurred")
 
