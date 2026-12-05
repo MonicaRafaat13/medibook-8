@@ -3,7 +3,7 @@ from decimal import Decimal
 import mysql.connector
 from mysql.connector import Error
 from datetime import datetime, time, timedelta
-from config import DB_CONFIG, PORT, TEAM_NUMBER
+from config import DB_CONFIG, PORT
 
 app = Flask(__name__)
 
