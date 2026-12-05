@@ -1,4 +1,5 @@
 from flask import Flask, jsonify, request
+from decimal import Decimal
 import mysql.connector
 from mysql.connector import Error
 from datetime import datetime, time, timedelta
@@ -22,7 +23,7 @@ def format_doctor(doctor):
         "doctor_id" :doctor["doctor_id"],
         "name" :doctor["name"],
         "specialty" :doctor["specialty"],
-        "consultation_fee" :doctor["consultation_fee"],
+        "consultation_fee": float(Decimal(str(doctor["consultation_fee"]))),
         "room" :doctor["room"]
     }
 
@@ -38,8 +39,8 @@ def format_slots(slots):
 def format_time(value):
     if isinstance(value, timedelta):
         total_seconds = int(value.total_seconds())
-        hours = total_seconds 
-        minutes = (total_seconds % 3600) 
+        hours = total_seconds // 3600
+        minutes = (total_seconds % 3600) // 60
         return f"{hours:02d}:{minutes:02d}"
 
     if isinstance(value, (datetime, time)):
@@ -55,10 +56,9 @@ def health():
         conn.close()
 
         return jsonify({
-            "status": "healthy",
-            "service": "Doctor & Schedule Service",
-            "team_number": TEAM_NUMBER
-        }),200
+            "service": "doctor",
+            "status": "UP"
+        }), 200
 
     except Error:
         return error_response(
@@ -195,17 +195,28 @@ def get_available_slots(doctor_id):
                     "Date must be in YYYY-MM-DD format",
                     400
                 )
-
-        cursor.execute(
-            """
-            SELECT slot_id, doctor_id, slot_date, start_time, status
-            FROM slots
-            WHERE doctor_id =%s
-                AND status = 'AVAILABLE'
-            ORDER BY slot_date, start_time
-            """,
-            (doctor_id,)
-        )
+            cursor.execute(
+                """
+                SELECT slot_id, doctor_id, slot_date, start_time, status
+                FROM slots
+                WHERE doctor_id = %s
+                    AND status = 'AVAILABLE'
+                    AND slot_date = %s
+                ORDER BY slot_date, start_time
+                """,
+                (doctor_id, slot_date)
+            )
+        else: 
+            cursor.execute(
+                """
+                SELECT slot_id, doctor_id, slot_date, start_time, status
+                FROM slots
+                WHERE doctor_id =%s
+                    AND status = 'AVAILABLE'
+                ORDER BY slot_date, start_time
+                """,
+                (doctor_id,)
+            )
 
         slots = cursor.fetchall()
 
@@ -408,7 +419,7 @@ def release_slot(slot_id):
         slot = cursor.fetchone()
 
         return jsonify({
-            "message": "Slot reserved successfully",
+            "message": "Slot released successfully",
             "slot": format_slots(slot)
         }),200
     
@@ -418,7 +429,7 @@ def release_slot(slot_id):
 
         return error_response(
             "DATABASE_ERROR",
-            "Could not reserve slot",
+            "Could not release slot",
             500
         )
 
