@@ -4,6 +4,7 @@ import mysql.connector
 from mysql.connector import Error
 from datetime import datetime, time, timedelta
 from config import DB_CONFIG, PORT
+from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__)
 
@@ -62,7 +63,7 @@ def health():
 
     except Error:
         return error_response(
-            "DATABASE_ERROR",
+            "SERVICE_UNAVAILABLE",
             "Cannot connect to the database",
             503
         )
@@ -104,6 +105,13 @@ def get_doctors():
         ]), 200
 
     except Error:
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
+
         return error_response(
             "DATABASE_ERROR",
             "Could not retrieve doctors",
@@ -148,9 +156,16 @@ def get_doctor(doctor_id):
         return jsonify(format_doctor(doctor)), 200
 
     except Error:
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
+
         return error_response(
             "DATABASE_ERROR",
-            "Could not retrieve doctor",
+            "Could not retrieve doctors",
             500
         )
 
@@ -225,6 +240,13 @@ def get_available_slots(doctor_id):
         ]), 200
 
     except Error:
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
+
         return error_response(
             "DATABASE_ERROR",
             "Could not retrieve available slots",
@@ -268,11 +290,19 @@ def get_slot(slot_id):
         return jsonify(format_slots(slot)), 200
 
     except Error:
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
+
         return error_response(
             "DATABASE_ERROR",
             "Could not retrieve slot",
             500
         )
+    
 
     finally:
         if cursor:
@@ -346,6 +376,14 @@ def reserve_slot(slot_id):
     except Error:
         if conn and conn.is_connected():
             conn.rollback()
+
+        
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
 
         return error_response(
             "DATABASE_ERROR",
@@ -427,6 +465,14 @@ def release_slot(slot_id):
         if conn and conn.is_connected():
             conn.rollback()
 
+        
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE",
+                "Cannot connect to the database",
+                503
+            )
+
         return error_response(
             "DATABASE_ERROR",
             "Could not release slot",
@@ -439,6 +485,16 @@ def release_slot(slot_id):
         if conn and conn.is_connected():
             conn.close()
         
+
+
+@app.errorhandler(HTTPException)
+def handle_http_error(e):
+    codes = {400: "VALIDATION_ERROR", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
+    return error_response(codes.get(e.code, "HTTP_ERROR"), e.description, e.code)
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(e):
+    return error_response("INTERNAL_ERROR", "Unexpected server error", 500)
 
 
 
