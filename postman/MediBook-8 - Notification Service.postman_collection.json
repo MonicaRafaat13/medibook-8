@@ -1,0 +1,712 @@
+{
+  "info": {
+    "_postman_id": "752c92a0-2ef4-4ba2-9d6b-b4a6f917d788",
+    "name": "MediBook-8 - Notification Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "60848227",
+    "_collection_link": "https://go.postman.co/collection/60848227-752c92a0-2ef4-4ba2-9d6b-b4a6f917d788?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5005/health",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "health"
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Health Check",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:5005/health",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:13:49 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "50"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"service\": \"notification\",\n  \"status\": \"UP\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "GET Notifications - valid",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5005/api/notifications?patient_id=1",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "patient_id",
+              "value": "1"
+            }
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "GET Notifications - valid",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:5005/api/notifications?patient_id=1",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "patient_id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:19:11 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "514"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "[\n  {\n    \"appointment_id\": 1,\n    \"channel\": \"SMS\",\n    \"message\": \"MediBook-8: Appt #1 confirmed. Pay 200.00 EGP.\",\n    \"notification_id\": 2,\n    \"patient_id\": 1,\n    \"sent_at\": \"2026-12-12T21:51:40\",\n    \"type\": \"CONFIRMED\"\n  },\n  {\n    \"appointment_id\": 1,\n    \"channel\": \"EMAIL\",\n    \"message\": \"Subject: [MediBook-8] Appointment #1 confirmed | Dear Test None, your appointment is confirmed.\",\n    \"notification_id\": 1,\n    \"patient_id\": 1,\n    \"sent_at\": \"2026-12-12T21:51:40\",\n    \"type\": \"CONFIRMED\"\n  }\n]"
+        }
+      ]
+    },
+    {
+      "name": "Get Notifications - Empty",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5005/api/notifications?patient_id=999",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications"
+          ],
+          "query": [
+            {
+              "key": "patient_id",
+              "value": "999"
+            }
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Get Notifications - Empty",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:5005/api/notifications?patient_id=999",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "patient_id",
+                  "value": "999"
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:21:07 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "3"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "[]"
+        }
+      ]
+    },
+    {
+      "name": "Get Notifications - missing param",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5005/api/notifications",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications"
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Get Notifications - missing param",
+          "originalRequest": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "http://localhost:5005/api/notifications",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications"
+              ]
+            }
+          },
+          "status": "BAD REQUEST",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:22:03 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "140"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"patient_id query parameter is required and must be a positive integer\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Send Notification - Invalid type",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"INVALID_TYPE\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Send Notification - Invalid type",
+          "originalRequest": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"appointment_id\": 1, \"type\": \"INVALID_TYPE\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "http://localhost:5005/api/notifications/send",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications",
+                "send"
+              ]
+            }
+          },
+          "status": "BAD REQUEST",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:25:02 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "145"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"type must be one of ['CANCELLED', 'COMPLETED', 'CONFIRMED', 'RESCHEDULED']\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Send Notification - missing field",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Send Notification - missing field",
+          "originalRequest": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"appointment_id\": 1}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "http://localhost:5005/api/notifications/send",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications",
+                "send"
+              ]
+            }
+          },
+          "status": "BAD REQUEST",
+          "code": 400,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:26:49 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "145"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"VALIDATION_ERROR\",\n    \"message\": \"type must be one of ['CANCELLED', 'COMPLETED', 'CONFIRMED', 'RESCHEDULED']\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Send Notifications - service down",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"CONFIRMED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": [
+        {
+          "name": "Send Notifications - service down",
+          "originalRequest": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"appointment_id\": 1, \"type\": \"CONFIRMED\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "http://localhost:5005/api/notifications/send",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5005",
+              "path": [
+                "api",
+                "notifications",
+                "send"
+              ]
+            }
+          },
+          "status": "SERVICE UNAVAILABLE",
+          "code": 503,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Server",
+              "value": "Werkzeug/3.1.9 Python/3.13.2"
+            },
+            {
+              "key": "Date",
+              "value": "Sat, 12 Dec 2026 20:28:15 GMT"
+            },
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "key": "Content-Length",
+              "value": "108"
+            },
+            {
+              "key": "Connection",
+              "value": "close"
+            }
+          ],
+          "cookie": [],
+          "body": "{\n  \"error\": {\n    \"code\": \"SERVICE_UNAVAILABLE\",\n    \"message\": \"Appointment service is unavailable\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Send Notification - confirmed (success)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"CONFIRMED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Send Notification - cancelled (success)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"CANCELLED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Send Notification - Rescheduled (success)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"RESCHEDULED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Send Notification - Completed (success)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 1, \"type\": \"COMPLETED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Send Notification - Appointment Not Found",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"appointment_id\": 9999, \"type\": \"CONFIRMED\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "http://localhost:5005/api/notifications/send",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5005",
+          "path": [
+            "api",
+            "notifications",
+            "send"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
