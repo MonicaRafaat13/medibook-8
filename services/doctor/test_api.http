@@ -1,0 +1,44 @@
+
+
+
+GET http://127.0.0.1:5002/health
+
+GET http://127.0.0.1:5002/api/slots/2
+
+GET http://127.0.0.1:5002/api/doctors/abc
+
+GET http://127.0.0.1:5002/api/nothing
+
+GET http://127.0.0.1:5002/api/doctors/2/slots?date=2026-12-27
+
+GET http://127.0.0.1:5002/api/doctors/2/slots?date=2020-01-01
+
+GET http://127.0.0.1:5002/api/doctors/2/slots?date=27-12-2026
+
+PUT http://127.0.0.1:5002/api/slots/9999/release
+
+GET http://127.0.0.1:5002/api/doctors/2/slots
+
+GET http://127.0.0.1:5002/api/doctors/2
+
+PUT http://127.0.0.1:5002/api/slots/2/release
+
+GET http://127.0.0.1:5002/api/doctors/2/slots?date=2026-12-27
+
+PUT http://127.0.0.1:5002/api/slots/2/reserve
+
+GET http://127.0.0.1:5002/api/doctors/2/slots?date=2027-12-27
+
+GET http://127.0.0.1:5002/api/doctors/6
+
+GET http://127.0.0.1:5002/api/doctors/1
+
+GET http://127.0.0.1:5002/api/doctors
+
+GET http://127.0.0.1:5002/api/doctors?specialty=ent
+
+GET http://127.0.0.1:5002/api/doctors?specialty=XYZ
+
+GET http://127.0.0.1:5002/api/doctors/2/slots
+
+GET http://127.0.0.1:5002/api/slots/2
