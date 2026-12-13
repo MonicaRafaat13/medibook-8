@@ -3,6 +3,7 @@
 <%@ page import="java.util.*" %>
 
 <%!
+    // Convert time into HH:mm format
     private String formatTime(Object value) {
         if (value == null) {
             return "";
@@ -12,9 +13,9 @@
 
         try {
             String[] parts = time.split(":");
-            int first = Integer.parseInt(parts[0]);
 
-           
+            int first = (int) Double.parseDouble(parts[0]);
+
             if (first > 23) {
                 int hours = first / 3600;
                 int minutes = (first % 3600) / 60;
@@ -27,9 +28,8 @@
                 );
             }
 
-           
             if (parts.length >= 2) {
-                int minutes = Integer.parseInt(parts[1]);
+                int minutes = (int) Double.parseDouble(parts[1]);
 
                 return String.format(
                     java.util.Locale.US,
@@ -45,19 +45,35 @@
 
         return time;
     }
+
+    // Convert IDs like 3 or 3.0 into integer values
+    private int parseId(Object value) {
+        if (value == null) {
+            return 0;
+        }
+
+        return (int) Double.parseDouble(
+            String.valueOf(value).trim()
+        );
+    }
 %>
 
 <%
+    // Check patient login
     if (session.getAttribute("patient_id") == null) {
         response.sendRedirect("login.jsp");
         return;
     }
 
+    // Get doctor and slots from SlotServlet
     Map<String, Object> doctor =
         (Map<String, Object>) request.getAttribute("doctor");
 
     List<Map<String, Object>> slots =
         (List<Map<String, Object>>) request.getAttribute("slots");
+
+    // Get doctor ID from request as fallback
+    String requestDoctorId = request.getParameter("doctor_id");
 %>
 
 <!DOCTYPE html>
@@ -68,7 +84,7 @@
 
     <style>
         body {
-            font-family: Arial;
+            font-family: Arial, sans-serif;
             background: #f1f5f9;
             margin: 0;
             padding: 30px;
@@ -95,6 +111,8 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
         }
 
         button {
@@ -106,8 +124,18 @@
             cursor: pointer;
         }
 
+        button:hover {
+            background: #12546b;
+        }
+
         a {
             color: #176b87;
+            text-decoration: none;
+        }
+
+        .error {
+            color: #dc2626;
+            font-weight: bold;
         }
     </style>
 </head>
@@ -123,9 +151,19 @@
     <% if (doctor != null) { %>
 
         <div class="doctor-card">
+
             <h2><%= doctor.get("name") %></h2>
-            <p>Specialty: <%= doctor.get("specialty") %></p>
-            <p>Room: <%= doctor.get("room") %></p>
+
+            <p>
+                Specialty:
+                <%= doctor.get("specialty") %>
+            </p>
+
+            <p>
+                Room:
+                <%= doctor.get("room") %>
+            </p>
+
         </div>
 
     <% } %>
@@ -133,12 +171,32 @@
     <h2>Select Your Slot</h2>
 
     <% if (slots != null && !slots.isEmpty()) {
+
         for (Map<String, Object> slot : slots) {
+
+            // Read slot ID safely
+            int slotId = parseId(slot.get("slot_id"));
+
+            // Read doctor ID, with fallback
+            Object doctorIdValue = slot.get("doctor_id");
+
+            int doctorId;
+
+            if (doctorIdValue != null) {
+                doctorId = parseId(doctorIdValue);
+            } else if (requestDoctorId != null
+                    && !requestDoctorId.isBlank()) {
+                doctorId = parseId(requestDoctorId);
+            } else {
+                doctorId = 0;
+            }
+
     %>
 
         <div class="slot-card">
 
             <div>
+
                 <p>
                     <strong>Date:</strong>
                     <%= slot.get("slot_date") %>
@@ -148,24 +206,35 @@
                     <strong>Time:</strong>
                     <%= formatTime(slot.get("start_time")) %>
                 </p>
+
             </div>
 
             <form action="quote" method="post">
 
-                <input type="hidden" name="slot_id"
-                       value="<%= slot.get("slot_id") %>">
+                <input
+                    type="hidden"
+                    name="slot_id"
+                    value="<%= slotId %>"
+                >
 
-                <input type="hidden" name="doctor_id"
-                       value="<%= slot.get("doctor_id") %>">
+                <input
+                    type="hidden"
+                    name="doctor_id"
+                    value="<%= doctorId %>"
+                >
 
-                <button type="submit">Select Slot</button>
+                <button type="submit">
+                    Select Slot
+                </button>
 
             </form>
 
         </div>
 
-    <% }
-    } else { %>
+    <%
+        }
+    } else {
+    %>
 
         <p>No available slots for this doctor.</p>
 

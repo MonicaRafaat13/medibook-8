@@ -1,10 +1,12 @@
 
+
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.*;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.ConnectException;
 import java.net.http.*;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,44 @@ public class SlotServlet extends HttpServlet {
     private final HttpClient client = HttpClient.newHttpClient();
     private final Gson gson = new Gson();
 
+    private int parseId(String value) {
+        return (int) Double.parseDouble(value.trim());
+    }
+
+    private void showError(HttpServletRequest request,
+                           HttpServletResponse response,
+                           int status,
+                           String message)
+            throws ServletException, IOException {
+
+        response.setStatus(status);
+        request.setAttribute("errorMessage", message);
+        request.getRequestDispatcher("error.jsp")
+               .forward(request, response);
+    }
+
+    private String getServiceMessage(String body) {
+        try {
+            JsonObject json = JsonParser.parseString(body)
+                                        .getAsJsonObject();
+
+            if (json.has("message")) {
+                return json.get("message").getAsString();
+            }
+
+            if (json.has("error")) {
+                return json.get("error").getAsString();
+            }
+
+            if (json.has("detail")) {
+                return json.get("detail").getAsString();
+            }
+        } catch (Exception ignored) {
+        }
+
+        return body;
+    }
+
     @Override
     protected void doGet(HttpServletRequest request,
                          HttpServletResponse response)
@@ -26,7 +66,8 @@ public class SlotServlet extends HttpServlet {
 
         HttpSession session = request.getSession(false);
 
-        if (session == null || session.getAttribute("patient_id") == null) {
+        if (session == null ||
+                session.getAttribute("patient_id") == null) {
             response.sendRedirect("login.jsp");
             return;
         }
@@ -39,10 +80,14 @@ public class SlotServlet extends HttpServlet {
                 return;
             }
 
-           
+            int doctorIdNumber = parseId(doctorId);
+            doctorId = String.valueOf(doctorIdNumber);
+
+            // Get doctor details
             HttpRequest doctorRequest = HttpRequest.newBuilder()
                 .uri(URI.create(
-                    AppConfig.DOCTOR_SERVICE_URL + "/api/doctors/" + doctorId))
+                    AppConfig.DOCTOR_SERVICE_URL
+                    + "/api/doctors/" + doctorId))
                 .GET()
                 .build();
 
@@ -51,8 +96,12 @@ public class SlotServlet extends HttpServlet {
                 HttpResponse.BodyHandlers.ofString()
             );
 
-            if (doctorResponse.statusCode() != 200) {
-                showError(request, response);
+            if (doctorResponse.statusCode() < 200 ||
+                    doctorResponse.statusCode() >= 300) {
+
+                showError(request, response,
+                    doctorResponse.statusCode(),
+                    getServiceMessage(doctorResponse.body()));
                 return;
             }
 
@@ -61,17 +110,20 @@ public class SlotServlet extends HttpServlet {
 
             if (doctorResult.isJsonObject()
                     && doctorResult.getAsJsonObject().has("doctor")) {
-                doctorResult = doctorResult.getAsJsonObject().get("doctor");
+                doctorResult =
+                    doctorResult.getAsJsonObject().get("doctor");
             }
 
-            Map<String, Object> doctor =
-                gson.fromJson(doctorResult,
-                    new TypeToken<Map<String, Object>>() {}.getType());
+            Map<String, Object> doctor = gson.fromJson(
+                doctorResult,
+                new TypeToken<Map<String, Object>>() {}.getType()
+            );
 
-            
+            // Get available slots
             HttpRequest slotsRequest = HttpRequest.newBuilder()
                 .uri(URI.create(
-                    AppConfig.DOCTOR_SERVICE_URL + "/api/doctors/"+ doctorId + "/slots"))
+                    AppConfig.DOCTOR_SERVICE_URL
+                    + "/api/doctors/" + doctorId + "/slots"))
                 .GET()
                 .build();
 
@@ -80,8 +132,12 @@ public class SlotServlet extends HttpServlet {
                 HttpResponse.BodyHandlers.ofString()
             );
 
-            if (slotsResponse.statusCode() != 200) {
-                showError(request, response);
+            if (slotsResponse.statusCode() < 200 ||
+                    slotsResponse.statusCode() >= 300) {
+
+                showError(request, response,
+                    slotsResponse.statusCode(),
+                    getServiceMessage(slotsResponse.body()));
                 return;
             }
 
@@ -103,34 +159,37 @@ public class SlotServlet extends HttpServlet {
             List<Map<String, Object>> slots =
                 gson.fromJson(slotsArray, listType);
 
-           
             request.setAttribute("doctor", doctor);
             request.setAttribute("slots", slots);
 
             request.getRequestDispatcher("slots.jsp")
-                .forward(request, response);
+                   .forward(request, response);
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            showError(request, response);
+
+            showError(request, response, 503,
+                "The request was interrupted. Please try again.");
 
         } catch (Exception e) {
-            showError(request, response);
+
+            if (isConnectionProblem(e)) {
+                showError(request, response, 503,
+                    "This service is temporarily unavailable, please try again.");
+            } else {
+                showError(request, response, 500,
+                    "Unable to load doctor slots. Please try again.");
+            }
         }
     }
 
-    private void showError(HttpServletRequest request,
-                           HttpServletResponse response)
-            throws ServletException, IOException {
-
-        request.setAttribute(
-            "errorMessage",
-            "This service is temporarily unavailable, please try again"
-        );
-
-        response.sendError(
-            HttpServletResponse.SC_INTERNAL_SERVER_ERROR,
-            "Doctor Service request failed"
-        );
+    private boolean isConnectionProblem(Throwable error) {
+        while (error != null) {
+            if (error instanceof ConnectException) {
+                return true;
+            }
+            error = error.getCause();
+        }
+        return false;
     }
 }
