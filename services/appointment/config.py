@@ -1,9 +1,19 @@
+﻿SERVICE_NAME = "appointment"
 
-SERVICE_NAME = "appointment"
-
-# Network settings: the Appointment Service listens on port 5001
 HOST = "0.0.0.0"
 PORT = 5001
-
-# Flask debug mode
 DEBUG = True
+
+DB_CONFIG = {
+    "host": "localhost",
+    "port": 3306,
+    "user": "clinic_user",
+    "password": "clinic123",
+    "database": "clinic_system",
+}
+
+PATIENT_SERVICE_URL = "http://localhost:5004"
+DOCTOR_SERVICE_URL = "http://localhost:5002"
+BILLING_SERVICE_URL = "http://localhost:5003"
+NOTIFICATION_SERVICE_URL = "http://localhost:5005"
+REQUEST_TIMEOUT = 3
