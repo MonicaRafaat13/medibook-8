@@ -1,4 +1,6 @@
-﻿from flask import Flask, jsonify, request
+from datetime import datetime
+
+from flask import Flask, jsonify, request
 from mysql.connector import Error as MySQLError
 import mysql.connector
 import requests
@@ -81,6 +83,101 @@ def load_appointment(appointment_id):
             cursor.close()
         if conn:
             conn.close()
+
+
+
+def update_appointment_status(appointment_id, new_status):
+    """Atomically move a CONFIRMED appointment to a terminal status."""
+    conn = cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "UPDATE appointments SET status = %s WHERE appointment_id = %s AND status = 'CONFIRMED'",
+            (new_status, appointment_id),
+        )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            cursor.execute(
+                "SELECT appointment_id, status FROM appointments WHERE appointment_id = %s",
+                (appointment_id,),
+            )
+            current = cursor.fetchone()
+            if not current:
+                return None, error_response(404, "NOT_FOUND", f"Appointment {appointment_id} not found")
+            return None, error_response(
+                409,
+                "INVALID_STATUS",
+                f"Appointment {appointment_id} is {current['status']} and cannot be changed to {new_status}",
+            )
+
+        conn.commit()
+        cursor.execute(
+            """SELECT appointment_id, patient_id, doctor_id, slot_id, reason,
+                      status, created_at, updated_at
+               FROM appointments WHERE appointment_id = %s""",
+            (appointment_id,),
+        )
+        row = cursor.fetchone()
+        return (appointment_json(row) if row else None), None
+    except MySQLError:
+        if conn:
+            conn.rollback()
+        app.logger.exception("Database error while updating appointment status")
+        return None, error_response(500, "INTERNAL_ERROR", "Database error while updating appointment")
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def restore_confirmed_status(appointment_id, expected_status):
+    """Best-effort saga compensation after a dependent-service failure."""
+    conn = cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE appointments SET status = 'CONFIRMED' WHERE appointment_id = %s AND status = %s",
+            (appointment_id, expected_status),
+        )
+        changed = cursor.rowcount == 1
+        if changed:
+            conn.commit()
+        else:
+            conn.rollback()
+            app.logger.error(
+                "Could not restore appointment %s from %s to CONFIRMED",
+                appointment_id, expected_status,
+            )
+        return changed
+    except MySQLError:
+        if conn:
+            conn.rollback()
+        app.logger.exception("Could not restore appointment %s during compensation", appointment_id)
+        return False
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+
+def send_notification_best_effort(appointment_id, notification_type):
+    result, err = call_service(
+        "POST", config.NOTIFICATION_SERVICE_URL, "/api/notifications/send", "Notification",
+        json={"appointment_id": appointment_id, "type": notification_type},
+    )
+    if err is not None:
+        app.logger.warning("%s notification failed for appointment %s", notification_type, appointment_id)
+        return
+    if result is None or result[0].status_code != 201:
+        status = result[0].status_code if result else "no response"
+        app.logger.warning(
+            "%s notification returned %s for appointment %s",
+            notification_type, status, appointment_id,
+        )
 
 
 @app.route("/health", methods=["GET"])
@@ -190,7 +287,16 @@ def book_appointment():
         if invoice is None:
             app.logger.error("Could not retrieve invoice %s after Billing returned HTTP %s", appointment_id, billing_status)
 
-    if invoice is None:
+    # A successful create status means Billing committed the invoice. If its JSON
+    # cannot be decoded and the read-back also fails, do not undo a committed invoice.
+    if invoice is None and billing_status in (200, 201):
+        invoice = {"appointment_id": appointment_id}
+        app.logger.error(
+            "Billing created invoice for appointment %s, but invoice details could not be read",
+            appointment_id,
+        )
+
+    if billing_err is not None or billing_result is None or billing_status not in (200, 201):
         if billing_err is not None:
             app.logger.error("Billing request failed: %s", billing_err[0].get_json(silent=True))
         elif billing_result is None:
@@ -276,8 +382,62 @@ def get_appointment(appointment_id):
 @app.route("/api/appointments", methods=["GET"])
 def get_appointments():
     patient_id_raw = request.args.get("patient_id")
-    if not patient_id_raw or not patient_id_raw.isdigit() or int(patient_id_raw) <= 0:
-        return error_response(400, "VALIDATION_ERROR", "patient_id query parameter is required and must be a positive integer")
+    doctor_id_raw = request.args.get("doctor_id")
+    date_raw = request.args.get("date")
+
+    if patient_id_raw is not None:
+        if doctor_id_raw is not None or date_raw is not None:
+            return error_response(400, "VALIDATION_ERROR", "Use patient_id or the doctor_id and date filters, not both")
+        if not patient_id_raw.isdigit() or int(patient_id_raw) <= 0:
+            return error_response(400, "VALIDATION_ERROR", "patient_id query parameter must be a positive integer")
+        conn = cursor = None
+        try:
+            conn = get_db_connection()
+            cursor = conn.cursor(dictionary=True)
+            cursor.execute(
+                """SELECT appointment_id, patient_id, doctor_id, slot_id, reason,
+                          status, created_at, updated_at
+                   FROM appointments WHERE patient_id = %s
+                   ORDER BY created_at DESC, appointment_id DESC""",
+                (int(patient_id_raw),),
+            )
+            rows = cursor.fetchall()
+            return jsonify([appointment_json(row) for row in rows]), 200
+        except MySQLError:
+            app.logger.exception("Database error while listing patient appointments")
+            return error_response(500, "INTERNAL_ERROR", "Database error while listing appointments")
+        finally:
+            if cursor:
+                cursor.close()
+            if conn:
+                conn.close()
+
+    if doctor_id_raw is None and date_raw is None:
+        return error_response(400, "VALIDATION_ERROR", "patient_id or both doctor_id and date are required")
+    if doctor_id_raw is None or date_raw is None:
+        return error_response(400, "VALIDATION_ERROR", "doctor_id and date must be provided together")
+    if not doctor_id_raw.isdigit() or int(doctor_id_raw) <= 0:
+        return error_response(400, "VALIDATION_ERROR", "doctor_id must be a positive integer")
+    try:
+        parsed_date = datetime.strptime(date_raw, "%Y-%m-%d").date()
+        if parsed_date.isoformat() != date_raw:
+            raise ValueError("Date is not in YYYY-MM-DD format")
+    except ValueError:
+        return error_response(400, "VALIDATION_ERROR", "date must be a valid date in YYYY-MM-DD format")
+
+    doctor_id = int(doctor_id_raw)
+    doctor_result, doctor_err = call_service(
+        "GET", config.DOCTOR_SERVICE_URL, f"/api/doctors/{doctor_id}", "Doctor & Schedule"
+    )
+    if doctor_err is not None:
+        return doctor_err
+    if doctor_result is None or doctor_result[0].status_code != 200:
+        if doctor_result is None:
+            return error_response(503, "SERVICE_UNAVAILABLE", "Doctor & Schedule service returned no response")
+        return json_error_from_service(doctor_result[0], doctor_result[1])
+    if not isinstance(doctor_result[1], dict) or doctor_result[1].get("doctor_id") != doctor_id:
+        return error_response(503, "SERVICE_UNAVAILABLE", "Doctor & Schedule returned inconsistent doctor data")
+
     conn = cursor = None
     try:
         conn = get_db_connection()
@@ -285,19 +445,195 @@ def get_appointments():
         cursor.execute(
             """SELECT appointment_id, patient_id, doctor_id, slot_id, reason,
                       status, created_at, updated_at
-               FROM appointments WHERE patient_id = %s
+               FROM appointments WHERE doctor_id = %s
                ORDER BY created_at DESC, appointment_id DESC""",
-            (int(patient_id_raw),),
+            (doctor_id,),
         )
-        return jsonify([appointment_json(row) for row in cursor.fetchall()]), 200
+        rows = cursor.fetchall()
     except MySQLError:
-        app.logger.exception("Database error while listing appointments")
-        return error_response(500, "INTERNAL_ERROR", "Database error while listing appointments")
+        app.logger.exception("Database error while loading doctor appointments")
+        return error_response(500, "INTERNAL_ERROR", "Database error while loading appointments")
     finally:
         if cursor:
             cursor.close()
         if conn:
             conn.close()
+
+    appointments_for_date = []
+    patient_cache = {}
+    for row in rows:
+        slot_result, slot_err = call_service(
+            "GET", config.DOCTOR_SERVICE_URL, f"/api/slots/{row['slot_id']}", "Doctor & Schedule"
+        )
+        if slot_err is not None:
+            return slot_err
+        if slot_result is None or slot_result[0].status_code != 200:
+            if slot_result is None:
+                return error_response(503, "SERVICE_UNAVAILABLE", "Doctor & Schedule service returned no response")
+            return json_error_from_service(slot_result[0], slot_result[1])
+        slot = slot_result[1]
+        if not isinstance(slot, dict) or slot.get("doctor_id") != doctor_id:
+            return error_response(503, "SERVICE_UNAVAILABLE", "Doctor & Schedule returned inconsistent slot data")
+        if slot.get("slot_date") != date_raw:
+            continue
+
+        patient_id = row["patient_id"]
+        if patient_id not in patient_cache:
+            patient_result, patient_err = call_service(
+                "GET", config.PATIENT_SERVICE_URL, f"/api/patients/{patient_id}", "Patient"
+            )
+            if patient_err is not None:
+                return patient_err
+            if patient_result is None or patient_result[0].status_code != 200:
+                if patient_result is None:
+                    return error_response(503, "SERVICE_UNAVAILABLE", "Patient service returned no response")
+                return json_error_from_service(patient_result[0], patient_result[1])
+            if not isinstance(patient_result[1], dict) or not patient_result[1].get("name"):
+                return error_response(503, "SERVICE_UNAVAILABLE", "Patient service returned incomplete patient data")
+            patient_cache[patient_id] = patient_result[1]
+
+        result = appointment_json(row)
+        result["patient_name"] = patient_cache[patient_id].get("name")
+        result["slot_date"] = slot["slot_date"]
+        result["start_time"] = slot["start_time"]
+        appointments_for_date.append(result)
+
+    return jsonify(appointments_for_date), 200
+
+
+@app.route("/api/appointments/<int:appointment_id>/cancel", methods=["PUT"])
+def cancel_appointment(appointment_id):
+    if appointment_id <= 0:
+        return error_response(400, "VALIDATION_ERROR", "appointment_id must be positive")
+
+    appointment, err = load_appointment(appointment_id)
+    if err is not None:
+        return err
+    if not appointment:
+        return error_response(404, "NOT_FOUND", f"Appointment {appointment_id} not found")
+    if appointment["status"] != "CONFIRMED":
+        return error_response(409, "INVALID_STATUS", f"Appointment {appointment_id} is {appointment['status']}")
+
+    updated, err = update_appointment_status(appointment_id, "CANCELLED")
+    if err is not None:
+        return err
+
+    release_result, release_err = call_service(
+        "PUT", config.DOCTOR_SERVICE_URL,
+        f"/api/slots/{appointment['slot_id']}/release", "Doctor & Schedule",
+    )
+    slot_released = False
+    if release_err is None and release_result is not None:
+        release_response, release_payload = release_result
+        release_code = release_payload.get("error", {}).get("code") if isinstance(release_payload, dict) else None
+        slot_released = (
+            release_response.status_code == 200
+            or (release_response.status_code == 409 and release_code == "INVALID_STATUS")
+        )
+
+    if not slot_released:
+        # A timed-out release may have committed. Read the slot before deciding
+        # whether to restore the appointment or continue the cancellation saga.
+        slot_check, slot_check_err = call_service(
+            "GET", config.DOCTOR_SERVICE_URL,
+            f"/api/slots/{appointment['slot_id']}", "Doctor & Schedule",
+        )
+        if slot_check_err is None and slot_check is not None and slot_check[0].status_code == 200:
+            slot_data = slot_check[1]
+            slot_released = isinstance(slot_data, dict) and slot_data.get("status") == "AVAILABLE"
+        if not slot_released:
+            restore_confirmed_status(appointment_id, "CANCELLED")
+            if release_err is not None:
+                return release_err
+            if release_result is not None:
+                return json_error_from_service(release_result[0], release_result[1])
+            return error_response(503, "SERVICE_UNAVAILABLE", "Doctor & Schedule service did not release the slot")
+
+    billing_result, billing_err = call_service(
+        "PUT", config.BILLING_SERVICE_URL,
+        f"/api/billing/invoices/{appointment_id}/cancel", "Billing",
+    )
+    invoice_cancelled = False
+    if billing_err is None and billing_result is not None:
+        billing_response, billing_payload = billing_result
+        billing_code = billing_payload.get("error", {}).get("code") if isinstance(billing_payload, dict) else None
+        invoice_cancelled = (
+            billing_response.status_code == 200
+            or (billing_response.status_code == 409 and billing_code == "INVALID_STATUS")
+        )
+
+    if not invoice_cancelled:
+        # The request can time out after Billing commits. Read back the invoice
+        # before compensating so a completed cancellation is not undone locally.
+        invoice_check, invoice_check_err = call_service(
+            "GET", config.BILLING_SERVICE_URL,
+            f"/api/billing/invoices/{appointment_id}", "Billing",
+        )
+        if (
+            invoice_check_err is None
+            and invoice_check is not None
+            and invoice_check[0].status_code == 200
+            and isinstance(invoice_check[1], dict)
+            and invoice_check[1].get("status") == "CANCELLED"
+        ):
+            invoice_cancelled = True
+
+    if not invoice_cancelled:
+        # Restore the pre-cancel state only if the slot can be reserved again.
+        reserve_result, reserve_err = call_service(
+            "PUT", config.DOCTOR_SERVICE_URL,
+            f"/api/slots/{appointment['slot_id']}/reserve", "Doctor & Schedule",
+        )
+        slot_rebooked = reserve_err is None and reserve_result is not None and reserve_result[0].status_code == 200
+        if slot_rebooked:
+            restore_confirmed_status(appointment_id, "CANCELLED")
+        else:
+            app.logger.error(
+                "Cancellation compensation incomplete for appointment %s; could not re-reserve slot %s",
+                appointment_id, appointment["slot_id"],
+            )
+        if billing_err is not None:
+            return billing_err
+        if billing_result is not None:
+            return json_error_from_service(billing_result[0], billing_result[1])
+        return error_response(503, "SERVICE_UNAVAILABLE", "Billing service returned no response")
+
+    send_notification_best_effort(appointment_id, "CANCELLED")
+    return jsonify(updated), 200
+
+
+@app.route("/api/appointments/<int:appointment_id>/complete", methods=["PUT"])
+def complete_appointment(appointment_id):
+    if appointment_id <= 0:
+        return error_response(400, "VALIDATION_ERROR", "appointment_id must be positive")
+
+    appointment, err = load_appointment(appointment_id)
+    if err is not None:
+        return err
+    if not appointment:
+        return error_response(404, "NOT_FOUND", f"Appointment {appointment_id} not found")
+    if appointment["status"] != "CONFIRMED":
+        return error_response(409, "INVALID_STATUS", f"Appointment {appointment_id} is {appointment['status']}")
+
+    updated, err = update_appointment_status(appointment_id, "COMPLETED")
+    if err is not None:
+        return err
+
+    visits_result, visits_err = call_service(
+        "PUT", config.PATIENT_SERVICE_URL,
+        f"/api/patients/{appointment['patient_id']}/visits", "Patient",
+    )
+    visits_updated = visits_err is None and visits_result is not None and visits_result[0].status_code == 200
+    if not visits_updated:
+        restore_confirmed_status(appointment_id, "COMPLETED")
+        if visits_err is not None:
+            return visits_err
+        if visits_result is not None:
+            return json_error_from_service(visits_result[0], visits_result[1])
+        return error_response(503, "SERVICE_UNAVAILABLE", "Patient service returned no response")
+
+    send_notification_best_effort(appointment_id, "COMPLETED")
+    return jsonify(updated), 200
 
 
 @app.errorhandler(404)
