@@ -89,7 +89,7 @@ def calculate_bill(patient, doctor, plan_row):
 
 def fetch_patient(patient_id):
     try:
-        r = requests.get(
+        REQ = requests.get(
             f"{PATIENT_SERVICE_URL}/api/patients/{patient_id}",
             timeout=REQUEST_TIMEOUT,
         )
@@ -98,16 +98,16 @@ def fetch_patient(patient_id):
             "SERVICE_UNAVAILABLE", "Patient service is unavailable", 503
         )
 
-    if r.status_code == 404:
+    if REQ.status_code == 404:
         return None, error_response(
             "NOT_FOUND", f"Patient {patient_id} not found", 404
         )
-    if r.status_code != 200:
+    if REQ.status_code != 200:
         return None, error_response(
             "SERVICE_UNAVAILABLE", "Patient service error", 503
         )
     try:
-        data = r.json()
+        data = REQ.json()
     except ValueError:
         return None, error_response(
             "SERVICE_UNAVAILABLE", "Patient service returned invalid data", 503
@@ -117,7 +117,7 @@ def fetch_patient(patient_id):
 
 def fetch_doctor(doctor_id):
     try:
-        r = requests.get(
+        REQ = requests.get(
             f"{DOCTOR_SERVICE_URL}/api/doctors/{doctor_id}",
             timeout=REQUEST_TIMEOUT,
         )
@@ -126,16 +126,16 @@ def fetch_doctor(doctor_id):
             "SERVICE_UNAVAILABLE", "Doctor service is unavailable", 503
         )
 
-    if r.status_code == 404:
+    if REQ.status_code == 404:
         return None, error_response(
             "NOT_FOUND", f"Doctor {doctor_id} not found", 404
         )
-    if r.status_code != 200:
+    if REQ.status_code != 200:
         return None, error_response(
             "SERVICE_UNAVAILABLE", "Doctor service error", 503
         )
     try:
-        data = r.json()
+        data = REQ.json()
     except ValueError:
         return None, error_response(
             "SERVICE_UNAVAILABLE", "Doctor service returned invalid data", 503
