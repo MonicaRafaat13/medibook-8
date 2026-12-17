@@ -471,16 +471,22 @@ def cancel_invoice(appointment_id):
             (appointment_id,),
         )
         return jsonify(format_invoice(cursor.fetchone())), 200
-
     except Error:
-        if conn and conn.is_connected():
+        if conn is None:
+            return error_response(
+                "SERVICE_UNAVAILABLE", "Cannot connect to the database", 503
+            )
+        if conn.is_connected():
             conn.rollback()
         return error_response("DATABASE_ERROR", "Could not cancel invoice", 500)
+
     finally:
         if cursor:
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
+
+
 
 @app.errorhandler(HTTPException)
 def handle_http_error(e):
