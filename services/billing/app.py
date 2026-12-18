@@ -1,3 +1,5 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, ROUND_HALF_UP
 
 from flask import Flask, jsonify, request
@@ -14,6 +16,10 @@ from config import (
 
 app = Flask(__name__)
 
+PLAN_CACHE = {}
+PLAN_CACHE_TTL = 300
+
+
 def get_db_connection():
     return mysql.connector.connect(**DB_CONFIG)
 
@@ -22,11 +28,12 @@ def error_response(code, message, status_code):
     return jsonify({"error": {"code": code, "message": message}}), status_code
 
 
-CENTS = Decimal("0.01") 
+CENTS = Decimal("0.01")
 
 
 def money(value):
     return float(Decimal(str(value)).quantize(CENTS, rounding=ROUND_HALF_UP))
+
 
 def format_plan(plan):
     return {
@@ -143,24 +150,51 @@ def fetch_doctor(doctor_id):
     return data, None
 
 
+def fetch_doctor_and_patient(doctor_id, patient_id):
+    def run(fn, arg):
+        with app.app_context():
+            return fn(arg)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        doctor_future = pool.submit(run, fetch_doctor, doctor_id)
+        patient_future = pool.submit(run, fetch_patient, patient_id)
+        return doctor_future.result(), patient_future.result()
+
+
+def load_plan(cursor, plan_code):
+    key = plan_code.strip().upper()
+    cached = PLAN_CACHE.get(key)
+    if cached and cached["expires_at"] > time.time():
+        return cached["plan"]
+    cursor.execute(
+        """
+        SELECT plan_code, coverage_percent, max_coverage
+        FROM insurance_plans
+        WHERE plan_code = %s
+        """,
+        (key,),
+    )
+    plan = cursor.fetchone()
+    if plan is not None:
+        PLAN_CACHE[key] = {"plan": plan, "expires_at": time.time() + PLAN_CACHE_TTL}
+    return plan
+
+
 @app.route("/health", methods=["GET"])
 def health():
     conn = None
     try:
         conn = get_db_connection()
-        return jsonify({"service": SERVICE_NAME, "status": "UP"}),200
-
+        return jsonify({"service": SERVICE_NAME, "status": "UP"}), 200
     except Error:
         return error_response(
             "SERVICE_UNAVAILABLE",
             "Cannot connect to the database",
             503
         )
-
     finally:
         if conn and conn.is_connected():
             conn.close()
-
 
 
 @app.route("/api/billing/plans/<plan_code>", methods=["GET"])
@@ -170,35 +204,21 @@ def get_plan(plan_code):
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
-
-        cursor.execute(
-            """
-            SELECT plan_code, plan_name, coverage_percent, max_coverage
-            FROM insurance_plans
-            WHERE plan_code = %s
-            """,
-            (plan_code.strip().upper(),),
-        )
-        plan = cursor.fetchone()
-
+        plan = load_plan(cursor, plan_code)
         if not plan:
             return error_response("NOT_FOUND", f"Plan {plan_code} not found", 404)
-
-        return jsonify(format_plan(plan)),200
-
+        return jsonify(format_plan(plan)), 200
     except Error:
-        if conn is None:  
+        if conn is None:
             return error_response(
                 "SERVICE_UNAVAILABLE", "Cannot connect to the database", 503
             )
         return error_response("DATABASE_ERROR", "Could not retrieve plan", 500)
-
     finally:
         if cursor:
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
-
 
 
 @app.route("/api/billing/invoices", methods=["POST"])
@@ -218,14 +238,11 @@ def create_invoice():
     if not isinstance(doctor_id, int) or isinstance(doctor_id, bool) or doctor_id <= 0:
         return error_response("VALIDATION_ERROR", "doctor_id must be a positive integer", 400)
 
-
-    doctor, err = fetch_doctor(doctor_id)
-    if err:
-        return err
-
-    patient, err = fetch_patient(patient_id)
-    if err:
-        return err
+    (doctor, doctor_err), (patient, patient_err) = fetch_doctor_and_patient(doctor_id, patient_id)
+    if doctor_err:
+        return doctor_err
+    if patient_err:
+        return patient_err
 
     plan_code = patient.get("insurance_plan_code")
     plan = None
@@ -248,16 +265,7 @@ def create_invoice():
             )
 
         if plan_code:
-            cursor.execute(
-                """
-                SELECT plan_code, coverage_percent, max_coverage
-                FROM insurance_plans
-                WHERE plan_code = %s
-                """,
-                (plan_code.strip().upper(),),
-            )
-            plan = cursor.fetchone()
-
+            plan = load_plan(cursor, plan_code)
             if not plan:
                 return error_response("NOT_FOUND", f"Plan {plan_code} not found", 404)
 
@@ -286,8 +294,7 @@ def create_invoice():
             (appointment_id,),
         )
         invoice = cursor.fetchone()
-
-        return jsonify(format_invoice(invoice)),201
+        return jsonify(format_invoice(invoice)), 201
 
     except Error as err:
         if conn is None:
@@ -295,7 +302,7 @@ def create_invoice():
                 "SERVICE_UNAVAILABLE", "Cannot connect to the database", 503
             )
         conn.rollback()
-        if err.errno == 1062:   
+        if err.errno == 1062:
             return error_response(
                 "INVOICE_EXISTS",
                 f"Appointment {appointment_id} already has an invoice",
@@ -308,8 +315,6 @@ def create_invoice():
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
-
-
 
 
 @app.route("/api/billing/quote", methods=["POST"])
@@ -326,13 +331,11 @@ def quote():
     if not isinstance(doctor_id, int) or isinstance(doctor_id, bool) or doctor_id <= 0:
         return error_response("VALIDATION_ERROR", "doctor_id must be a positive integer", 400)
 
-    patient, err = fetch_patient(patient_id)
-    if err:
-        return err
-
-    doctor, err = fetch_doctor(doctor_id)
-    if err:
-        return err
+    (doctor, doctor_err), (patient, patient_err) = fetch_doctor_and_patient(doctor_id, patient_id)
+    if patient_err:
+        return patient_err
+    if doctor_err:
+        return doctor_err
 
     plan_row = None
     if patient.get("insurance_plan_code"):
@@ -341,15 +344,7 @@ def quote():
         try:
             conn = get_db_connection()
             cursor = conn.cursor(dictionary=True)
-            cursor.execute(
-                """
-                SELECT plan_code, coverage_percent, max_coverage
-                FROM insurance_plans
-                WHERE plan_code = %s
-                """,
-                (patient["insurance_plan_code"].strip().upper(),),
-            )
-            plan_row = cursor.fetchone()
+            plan_row = load_plan(cursor, patient["insurance_plan_code"])
         except Error:
             if conn is None:
                 return error_response(
@@ -362,7 +357,6 @@ def quote():
             if conn and conn.is_connected():
                 conn.close()
 
-    
     if patient.get("insurance_plan_code") and plan_row is None:
         return error_response(
             "NOT_FOUND", f"Plan {patient['insurance_plan_code']} not found", 404
@@ -382,7 +376,6 @@ def quote():
     }), 200
 
 
-
 @app.route("/api/billing/invoices/<int:appointment_id>", methods=["GET"])
 def get_invoice(appointment_id):
     conn = None
@@ -390,7 +383,6 @@ def get_invoice(appointment_id):
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
-
         cursor.execute(
             """
             SELECT invoice_id, appointment_id, patient_id, consultation_fee,
@@ -402,26 +394,23 @@ def get_invoice(appointment_id):
             (appointment_id,),
         )
         invoice = cursor.fetchone()
-
         if not invoice:
             return error_response(
                 "NOT_FOUND", f"Invoice for appointment {appointment_id} not found", 404
             )
-
-        return jsonify(format_invoice(invoice)),200
-
+        return jsonify(format_invoice(invoice)), 200
     except Error:
         if conn is None:
             return error_response(
                 "SERVICE_UNAVAILABLE", "Cannot connect to the database", 503
             )
         return error_response("DATABASE_ERROR", "Could not retrieve invoice", 500)
-
     finally:
         if cursor:
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
+
 
 @app.route("/api/billing/invoices/<int:appointment_id>/cancel", methods=["PUT"])
 def cancel_invoice(appointment_id):
@@ -479,13 +468,11 @@ def cancel_invoice(appointment_id):
         if conn.is_connected():
             conn.rollback()
         return error_response("DATABASE_ERROR", "Could not cancel invoice", 500)
-
     finally:
         if cursor:
             cursor.close()
         if conn and conn.is_connected():
             conn.close()
-
 
 
 @app.errorhandler(HTTPException)
