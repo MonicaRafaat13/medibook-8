@@ -664,4 +664,8 @@ def handle_unexpected_error(error):
 
 
 if __name__ == "__main__":
+<<<<<<< HEAD
     app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)
+=======
+    app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)
+>>>>>>> faf173095dfafee5f8e682581276a3e24860a225

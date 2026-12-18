@@ -1,5 +1,6 @@
 
 
+
 import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.*;
@@ -8,6 +9,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.ConnectException;
 import java.net.http.*;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.lang.reflect.Type;
@@ -18,7 +20,10 @@ import com.google.gson.reflect.TypeToken;
 @WebServlet("/slots")
 public class SlotServlet extends HttpServlet {
 
-    private final HttpClient client = HttpClient.newHttpClient();
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(AppConfig.REQUEST_TIMEOUT))
+            .build();
+
     private final Gson gson = new Gson();
 
     private int parseId(String value) {
@@ -33,6 +38,7 @@ public class SlotServlet extends HttpServlet {
 
         response.setStatus(status);
         request.setAttribute("errorMessage", message);
+
         request.getRequestDispatcher("error.jsp")
                .forward(request, response);
     }
@@ -42,21 +48,34 @@ public class SlotServlet extends HttpServlet {
             JsonObject json = JsonParser.parseString(body)
                                         .getAsJsonObject();
 
-            if (json.has("message")) {
+            if (json.has("error") && json.get("error").isJsonObject()) {
+                JsonObject error = json.getAsJsonObject("error");
+
+                if (error.has("message")
+                        && !error.get("message").isJsonNull()) {
+                    return error.get("message").getAsString();
+                }
+            }
+
+            if (json.has("message")
+                    && !json.get("message").isJsonNull()) {
                 return json.get("message").getAsString();
             }
 
-            if (json.has("error")) {
+            if (json.has("error")
+                    && !json.get("error").isJsonNull()) {
                 return json.get("error").getAsString();
             }
 
-            if (json.has("detail")) {
+            if (json.has("detail")
+                    && !json.get("detail").isJsonNull()) {
                 return json.get("detail").getAsString();
             }
+
         } catch (Exception ignored) {
         }
 
-        return body;
+        return "Unable to complete your request. Please try again.";
     }
 
     @Override
@@ -68,6 +87,7 @@ public class SlotServlet extends HttpServlet {
 
         if (session == null ||
                 session.getAttribute("patient_id") == null) {
+
             response.sendRedirect("login.jsp");
             return;
         }
@@ -88,6 +108,7 @@ public class SlotServlet extends HttpServlet {
                 .uri(URI.create(
                     AppConfig.DOCTOR_SERVICE_URL
                     + "/api/doctors/" + doctorId))
+                .timeout(Duration.ofSeconds(AppConfig.REQUEST_TIMEOUT))
                 .GET()
                 .build();
 
@@ -110,6 +131,7 @@ public class SlotServlet extends HttpServlet {
 
             if (doctorResult.isJsonObject()
                     && doctorResult.getAsJsonObject().has("doctor")) {
+
                 doctorResult =
                     doctorResult.getAsJsonObject().get("doctor");
             }
@@ -124,6 +146,7 @@ public class SlotServlet extends HttpServlet {
                 .uri(URI.create(
                     AppConfig.DOCTOR_SERVICE_URL
                     + "/api/doctors/" + doctorId + "/slots"))
+                .timeout(Duration.ofSeconds(AppConfig.REQUEST_TIMEOUT))
                 .GET()
                 .build();
 
@@ -166,6 +189,7 @@ public class SlotServlet extends HttpServlet {
                    .forward(request, response);
 
         } catch (InterruptedException e) {
+
             Thread.currentThread().interrupt();
 
             showError(request, response, 503,
@@ -174,9 +198,17 @@ public class SlotServlet extends HttpServlet {
         } catch (Exception e) {
 
             if (isConnectionProblem(e)) {
+
                 showError(request, response, 503,
                     "This service is temporarily unavailable, please try again.");
+
+            } else if (e instanceof NumberFormatException) {
+
+                showError(request, response, 400,
+                    "Invalid doctor ID.");
+
             } else {
+
                 showError(request, response, 500,
                     "Unable to load doctor slots. Please try again.");
             }
@@ -184,12 +216,17 @@ public class SlotServlet extends HttpServlet {
     }
 
     private boolean isConnectionProblem(Throwable error) {
+
         while (error != null) {
-            if (error instanceof ConnectException) {
+
+            if (error instanceof ConnectException ||
+                    error instanceof HttpTimeoutException) {
                 return true;
             }
+
             error = error.getCause();
         }
+
         return false;
     }
 }

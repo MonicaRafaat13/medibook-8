@@ -64,7 +64,16 @@
 
 <header>
     <h2 style="color:white;margin:0;">MediBook</h2>
-    <a href="logout" style="color:white;">Logout</a>
+
+    <div style="display:flex; gap:25px; align-items:center;">
+        <a href="doctor-dashboard" style="color:white; text-decoration:none;">
+            Doctor Dashboard
+        </a>
+
+        <a href="logout" style="color:white; text-decoration:none;">
+            Logout
+        </a>
+    </div>
 </header>
 
 <div class="container">
@@ -102,7 +111,8 @@
 
                 <p class="price">
                     Consultation Fee:
-                    <%= doctor.get("consultation_fee") %> EGP
+                   <%= String.format(java.util.Locale.US, "%.2f",
+    Double.parseDouble(doctor.get("consultation_fee").toString())) %> EGP
                 </p>
 
                 <p>Room: <%= doctor.get("room") %></p>
