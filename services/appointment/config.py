@@ -1,11 +1,11 @@
-﻿SERVICE_NAME = "appointment"
+SERVICE_NAME = "appointment"
 
 HOST = "0.0.0.0"
 PORT = 5001
-DEBUG = True
+DEBUG = False
 
 DB_CONFIG = {
-    "host": "localhost",
+    "host": "127.0.0.1",
     "port": 3306,
     "user": "clinic_user",
     "password": "clinic123",
