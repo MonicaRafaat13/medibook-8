@@ -5,18 +5,89 @@ import jakarta.servlet.http.*;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.ConnectException;
 import java.net.http.*;
+import java.time.Duration;
 
 import com.google.gson.*;
 
 @WebServlet("/book")
 public class BookServlet extends HttpServlet {
 
-    private final HttpClient client = HttpClient.newHttpClient();
+    private final HttpClient client = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(AppConfig.REQUEST_TIMEOUT))
+            .build();
+
+    private final Gson gson = new Gson();
 
     // Convert IDs like 3 or 3.0 to integer
     private int parseId(String value) {
         return (int) Double.parseDouble(value.trim());
+    }
+
+    private void showError(HttpServletRequest request,
+                           HttpServletResponse response,
+                           int status,
+                           String message)
+            throws ServletException, IOException {
+
+        response.setStatus(status);
+        request.setAttribute("errorMessage", message);
+
+        request.getRequestDispatcher("error.jsp")
+               .forward(request, response);
+    }
+
+    private String getServiceMessage(String body) {
+
+        try {
+            JsonObject json = JsonParser.parseString(body)
+                                        .getAsJsonObject();
+
+            if (json.has("error") && json.get("error").isJsonObject()) {
+
+                JsonObject error = json.getAsJsonObject("error");
+
+                if (error.has("message")
+                        && !error.get("message").isJsonNull()) {
+                    return error.get("message").getAsString();
+                }
+            }
+
+            if (json.has("message")
+                    && !json.get("message").isJsonNull()) {
+                return json.get("message").getAsString();
+            }
+
+            if (json.has("error")
+                    && !json.get("error").isJsonNull()) {
+                return json.get("error").getAsString();
+            }
+
+            if (json.has("detail")
+                    && !json.get("detail").isJsonNull()) {
+                return json.get("detail").getAsString();
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        return "Unable to complete your booking. Please try again.";
+    }
+
+    private boolean isConnectionProblem(Throwable error) {
+
+        while (error != null) {
+
+            if (error instanceof ConnectException ||
+                    error instanceof HttpTimeoutException) {
+                return true;
+            }
+
+            error = error.getCause();
+        }
+
+        return false;
     }
 
     @Override
@@ -28,13 +99,22 @@ public class BookServlet extends HttpServlet {
 
         if (session == null ||
                 session.getAttribute("patient_id") == null) {
+
             response.sendRedirect("login.jsp");
             return;
         }
 
         try {
-            Number patientId =
-                (Number) session.getAttribute("patient_id");
+            Object patientValue = session.getAttribute("patient_id");
+
+            if (!(patientValue instanceof Number)) {
+
+                showError(request, response, 400,
+                    "Invalid patient session. Please log in again.");
+                return;
+            }
+
+            int patientId = ((Number) patientValue).intValue();
 
             String doctorId = request.getParameter("doctor_id");
             String slotId = request.getParameter("slot_id");
@@ -44,29 +124,38 @@ public class BookServlet extends HttpServlet {
                     || slotId == null || slotId.isBlank()
                     || reason == null || reason.isBlank()) {
 
-                response.sendError(
-                    HttpServletResponse.SC_BAD_REQUEST,
-                    "Doctor ID, Slot ID or Reason is missing."
-                );
+                showError(request, response, 400,
+                    "Doctor ID, Slot ID or Reason is missing.");
                 return;
             }
 
             int doctorIdNumber = parseId(doctorId);
             int slotIdNumber = parseId(slotId);
 
+            if (doctorIdNumber <= 0 || slotIdNumber <= 0) {
+
+                showError(request, response, 400,
+                    "Invalid Doctor ID or Slot ID.");
+                return;
+            }
+
+            // Build JSON using Gson
             JsonObject body = new JsonObject();
 
-            body.addProperty("patient_id", patientId.intValue());
+            body.addProperty("patient_id", patientId);
             body.addProperty("doctor_id", doctorIdNumber);
             body.addProperty("slot_id", slotIdNumber);
-            body.addProperty("reason", reason);
+            body.addProperty("reason", reason.trim());
 
+            // Call Appointment Service
             HttpRequest apiRequest = HttpRequest.newBuilder()
                 .uri(URI.create(
                     AppConfig.APPOINTMENT_SERVICE_URL
                     + "/api/appointments/book"))
+                .timeout(Duration.ofSeconds(25))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    gson.toJson(body)))
                 .build();
 
             HttpResponse<String> apiResponse = client.send(
@@ -74,6 +163,7 @@ public class BookServlet extends HttpServlet {
                 HttpResponse.BodyHandlers.ofString()
             );
 
+            // Successful booking
             if (apiResponse.statusCode() == 201
                     || apiResponse.statusCode() == 200) {
 
@@ -84,39 +174,40 @@ public class BookServlet extends HttpServlet {
                 request.setAttribute("appointment", result);
 
                 request.getRequestDispatcher("confirmation.jsp")
-                    .forward(request, response);
+                       .forward(request, response);
 
-            } else {
-
-                response.setContentType("text/plain;charset=UTF-8");
-
-                response.getWriter().println(
-                    "Booking Status: " + apiResponse.statusCode()
-                );
-
-                response.getWriter().println(
-                    "Booking Response: " + apiResponse.body()
-                );
+                return;
             }
+
+            // Handle service errors
+            showError(request, response,
+                apiResponse.statusCode(),
+                getServiceMessage(apiResponse.body()));
 
         } catch (InterruptedException e) {
 
             Thread.currentThread().interrupt();
-            e.printStackTrace();
 
-            response.setContentType("text/plain;charset=UTF-8");
-            response.getWriter().println(
-                "Request interrupted: " + e.getMessage()
-            );
+            showError(request, response, 503,
+                "The request was interrupted. Please try again.");
+
+        } catch (NumberFormatException e) {
+
+            showError(request, response, 400,
+                "Invalid Doctor ID or Slot ID.");
 
         } catch (Exception e) {
 
-            e.printStackTrace();
+            if (isConnectionProblem(e)) {
 
-            response.setContentType("text/plain;charset=UTF-8");
-            response.getWriter().println(
-                "Error: " + e.getMessage()
-            );
+                showError(request, response, 503,
+                    "This service is temporarily unavailable, please try again.");
+
+            } else {
+
+                showError(request, response, 500,
+                    "Unable to complete your booking. Please try again.");
+            }
         }
     }
 }
