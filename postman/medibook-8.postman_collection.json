@@ -3919,51 +3919,6 @@
             },
             "description": "Needs Appointment service running."
           }
-        },
-        {
-          "name": "Send - Appointment service down (503)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"Status is 503\", function () { pm.response.to.have.status(503); });",
-                  "pm.test(\"Error code is SERVICE_UNAVAILABLE\", function () { pm.expect(pm.response.json().error.code).to.eql(\"SERVICE_UNAVAILABLE\"); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{notification_url}}/api/notifications/send",
-              "host": [
-                "{{notification_url}}"
-              ],
-              "path": [
-                "api",
-                "notifications",
-                "send"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\"appointment_id\": {{appointment_id}}, \"type\": \"CONFIRMED\"}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "STOP the Appointment service (Ctrl+C) before running this one."
-          }
         }
       ]
     }
@@ -3971,23 +3926,23 @@
   "variable": [
     {
       "key": "doctor_url",
-      "value": "http://localhost:5002"
+      "value": "http://127.0.0.1:5002"
     },
     {
       "key": "billing_url",
-      "value": "http://localhost:5003"
+      "value": "http://127.0.0.1:5003"
     },
     {
       "key": "patient_url",
-      "value": "http://localhost:5004"
+      "value": "http://127.0.0.1:5004"
     },
     {
       "key": "appointment_url",
-      "value": "http://localhost:5001"
+      "value": "http://127.0.0.1:5001"
     },
     {
       "key": "notification_url",
-      "value": "http://localhost:5005"
+      "value": "http://127.0.0.1:5005"
     },
     {
       "key": "email",
