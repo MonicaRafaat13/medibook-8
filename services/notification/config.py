@@ -10,7 +10,7 @@ DB_CONFIG = {
     "host": "localhost",
     "port": 3306,
     "user": "clinic_user",
-    "password": "choose_a_password",
+    "password": "clinic123",
     "database": "clinic_system"
 }
 
