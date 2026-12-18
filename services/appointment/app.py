@@ -25,7 +25,13 @@ def call_service(method, base_url, path, service_name, **kwargs):
             method, f"{base_url.rstrip('/')}{path}",
             timeout=config.REQUEST_TIMEOUT, **kwargs
         )
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        app.logger.warning("%s service request failed: %s", service_name, exc)
+        return None, error_response(503, "SERVICE_UNAVAILABLE", f"{service_name} service is unavailable")
+    except Exception:
+        # Keep unexpected transport/configuration errors from escaping a route.
+        # All outbound calls use this helper, so dependencies fail as JSON 503s.
+        app.logger.exception("Unexpected error calling %s service", service_name)
         return None, error_response(503, "SERVICE_UNAVAILABLE", f"{service_name} service is unavailable")
 
     try:
@@ -659,8 +665,3 @@ def handle_unexpected_error(error):
 
 if __name__ == "__main__":
     app.run(host=config.HOST, port=config.PORT, debug=config.DEBUG)
-
-
-
-
-
